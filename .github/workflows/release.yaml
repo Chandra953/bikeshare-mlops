@@ -1,0 +1,80 @@
+name: release
+on:
+  push:
+    branches: [main]
+    paths: ["serve/**", "k8s/**"]   # code-only: ship @champion
+  workflow_call:
+    inputs:
+      model_version:
+        type: string
+        default: champion
+  workflow_dispatch:
+    inputs:
+      model_version:
+        default: champion
+
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write       # commits the new image to k8s/
+      id-token: write
+    env:
+      MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
+      REPO: ${{ vars.ECR_REPOSITORY_URL }}
+      WANTED: ${{ inputs.model_version || 'champion' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: pip install -r requirements.txt
+      - name: Fetch the model and check its hash
+        id: model
+        run: |
+          python src/fetch_model.py --version "$WANTED" \
+            --out models >> "$GITHUB_OUTPUT"
+      - name: Build, scan and push the image
+        id: image
+        env:
+          MODEL_VERSION: ${{ steps.model.outputs.version }}
+        run: |
+          tag="${GITHUB_SHA::12}-m$MODEL_VERSION"
+          docker build -f serve/Dockerfile \
+            --build-arg MODEL_VERSION="$MODEL_VERSION" \
+            -t "$REPO:$tag" .
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0 image --exit-code 1 \
+            --severity HIGH,CRITICAL --ignore-unfixed "$REPO:$tag"
+          aws ecr get-login-password | docker login \
+            --username AWS --password-stdin "${REPO%%/*}"
+          docker push "$REPO:$tag"
+          ref=$(docker inspect \
+            --format '{{index .RepoDigests 0}}' "$REPO:$tag")
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Point the Deployment at the new image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          SHA: ${{ steps.model.outputs.sha256 }}
+        run: |
+          f=k8s/10-deployment.yaml
+          c='.spec.template.spec.containers[0]'
+          yq -i "$c.image = strenv(IMAGE)" "$f"
+          yq -i "($c.env[] | select(.name == \"MODEL_SHA256\")
+                 ).value = strenv(SHA)" "$f"
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git commit -am "Release $IMAGE [skip ci]"
+          git pull --rebase && git push  # Argo CD takes it from here

@@ -1,3 +1,15 @@
+# A skeleton: an upstream job must put tomorrow.csv on the
+# volume, and something must pick predictions.csv up.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: batch-data
+  namespace: ml-serving
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -5,6 +17,7 @@ metadata:
   namespace: ml-serving
 spec:
   schedule: "0 2 * * *"
+  timeZone: "America/New_York"   # 2 a.m. city time, not UTC
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
@@ -12,15 +25,26 @@ spec:
       template:
         spec:
           restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            fsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
           containers:
             - name: score
               image: station-api:0.1.0
               command: ["python", "serve/batch_score.py",
-                        "--model", "/app/models/model.joblib",
                         "--input", "/data/tomorrow.csv",
                         "--output", "/data/predictions.csv"]
+              resources:
+                requests: {cpu: 500m, memory: 512Mi}
+                limits: {memory: 1Gi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
               volumeMounts:
                 - {name: data, mountPath: /data}
           volumes:
             - name: data
-              emptyDir: {}            # replace with a PersistentVolumeClaim or object storage
+              persistentVolumeClaim: {claimName: batch-data}

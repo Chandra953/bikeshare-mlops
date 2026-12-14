@@ -1,3 +1,5 @@
+# Takes over the pods of the Chapter 9 Deployment. To release,
+# edit the Deployment's pod template; the Rollout does the rest.
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -7,48 +9,59 @@ spec:
   replicas: 4
   selector:
     matchLabels: {app: station-api}
-  template:
-    metadata:
-      labels: {app: station-api}
-    spec:
-      containers:
-        - name: api
-          image: registry.example.com/station-api@sha256:REPLACE_WITH_NEW_DIGEST
-          ports:
-            - {name: http, containerPort: 8000}
-          readinessProbe:
-            httpGet: {path: /readyz, port: http}
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: station-api
+    scaleDown: progressively   # Deployment shrinks as we grow
   strategy:
     canary:
       steps:
-        - setWeight: 25            # 1 of 4 pods runs the new model
+        - setWeight: 25        # 1 of 4 pods runs the new model
         - pause: {duration: 10m}
         - analysis:
             templates:
-              - templateName: prediction-error-rate
+              - templateName: canary-error-rate
+            args:
+              - name: hash      # pods of the new version only
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 50
         - pause: {duration: 10m}
         - analysis:
             templates:
-              - templateName: prediction-error-rate
-        # after the last step, the new version takes 100%
+              - templateName: canary-error-rate
+            args:
+              - name: hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        # after the last step, the new version gets 100%
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
-  name: prediction-error-rate
+  name: canary-error-rate
   namespace: ml-serving
 spec:
+  args:
+    - name: hash
   metrics:
     - name: error-rate
       interval: 1m
       count: 5
-      failureLimit: 1
-      successCondition: result[0] < 0.01
+      failureLimit: 1   # one bad minute is tolerated, two abort
+      # No traffic, no result: neither condition holds, the
+      # run is inconclusive and the rollout pauses for a person.
+      successCondition: len(result) > 0 && result[0] < 0.01
+      failureCondition: len(result) > 0 && result[0] >= 0.01
       provider:
         prometheus:
-          address: http://prometheus.monitoring.svc:9090
+          address: http://prometheus-operated.monitoring.svc:9090
           query: |
-            sum(rate(station_predict_requests_total{status="error"}[2m]))
+            (sum(rate(station_predict_requests_total{
+               status="error",
+               rollouts_pod_template_hash="{{args.hash}}"}[2m]))
+             or vector(0))
             /
-            sum(rate(station_predict_requests_total[2m]))
+            sum(rate(station_predict_requests_total{
+               rollouts_pod_template_hash="{{args.hash}}"}[2m]))

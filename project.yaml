@@ -7,17 +7,18 @@ success_metric:
   direction: decrease
 ml_metric:
   name: roc_auc
-  minimum: 0.80
+  minimum: 0.80        # illustrative: set with the business owner
 baseline:
-  name: rule of thumb (busy hour and 3 or fewer bikes)
-  required_gain: 0.02
+  # Busy commute hour scores 2, three or fewer bikes scores 1.
+  name: rule of thumb (busy hour + low stock)
+  required_gain: 0.02  # illustrative
 data:
   sources: [dock-sensor-feed, weather-api]
   refresh: hourly
   contains_personal_data: false
 serving:
   mode: online
-  latency_budget_ms: 200
+  latency_budget_ms: 200   # illustrative
 monitoring:
   drift_check: daily
   label_delay_hours: 1

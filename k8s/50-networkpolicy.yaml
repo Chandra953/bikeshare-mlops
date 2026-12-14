@@ -1,23 +1,27 @@
-# 1) Deny all ingress traffic to every pod in the namespace by default.
+# 1) By default, no pod in the namespace accepts traffic or
+#    opens connections.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: default-deny-ingress
+  name: default-deny
   namespace: ml-serving
 spec:
   podSelector: {}
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
 ---
-# 2) Allow only pods labeled role=client (and the gateway namespace) to reach the API on 8000.
+# 2) Model API pods (label component=model-api) accept port
+#    8000 from pods labeled role=client and from the gateway's
+#    Envoy proxy pods only. Outbound, they may only look up
+#    names in cluster DNS.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-api-clients
+  name: station-api
   namespace: ml-serving
 spec:
   podSelector:
-    matchLabels: {app: station-api}
-  policyTypes: [Ingress]
+    matchLabels: {component: model-api}
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - podSelector:
@@ -25,5 +29,43 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name:
+                public-gateway
       ports:
         - {protocol: TCP, port: 8000}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# 3) Client pods may call the API and look up names.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clients
+  namespace: ml-serving
+spec:
+  podSelector:
+    matchLabels: {role: client}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {component: model-api}
+      ports:
+        - {protocol: TCP, port: 8000}
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}

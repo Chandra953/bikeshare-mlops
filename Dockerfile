@@ -1,8 +1,9 @@
-# ---- Stage 1: build dependencies into a virtual environment ----
+# ---- Stage 1: build dependencies into a virtual env ----
 FROM python:3.13-slim AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
+WORKDIR /build
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
@@ -13,6 +14,7 @@ COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY src/ ./src/
-RUN mkdir -p data models && chown -R appuser /app
+COPY train.sh .
+RUN mkdir models && chown appuser models
 USER appuser
-CMD ["sh", "-c", "python src/data.py && python src/train.py"]
+CMD ["sh", "train.sh"]

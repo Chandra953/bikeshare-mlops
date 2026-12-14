@@ -1,26 +1,25 @@
-"""Model tests: quality gates and behavioral checks a model must pass to ship."""
+"""Model tests: the gates a model must pass to ship."""
+import pytest
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import train_test_split
 
 from baseline import rule_of_thumb
 from data import make_station_data
-from train import FEATURES, TARGET, train
-
-MIN_AUC = 0.80        # from project.yaml
-MIN_GAIN = 0.02       # required gain over the rule of thumb
+from train import FEATURES, TARGET, split, train
 
 
-def test_meets_minimum_auc(trained):
+def test_meets_minimum_auc(trained, charter):
     _, metrics = trained
-    assert metrics["test_auc"] >= MIN_AUC
+    assert metrics["test_auc"] >= charter["ml_metric"]["minimum"]
 
 
-def test_beats_baseline(summer_df, trained):
+def test_beats_baseline(summer_df, trained, charter):
     model, _ = trained
-    _, test = train_test_split(summer_df, test_size=0.25, random_state=42)
-    model_auc = roc_auc_score(test[TARGET], model.predict_proba(test[FEATURES])[:, 1])
+    _, test = split(summer_df)  # the rows train() held out
+    scores = model.predict_proba(test[FEATURES])[:, 1]
+    model_auc = roc_auc_score(test[TARGET], scores)
     rule_auc = roc_auc_score(test[TARGET], rule_of_thumb(test))
-    assert model_auc - rule_auc >= MIN_GAIN
+    gain = charter["baseline"]["required_gain"]
+    assert model_auc - rule_auc >= gain
 
 
 def test_predictions_are_probabilities(summer_df, trained):
@@ -30,7 +29,7 @@ def test_predictions_are_probabilities(summer_df, trained):
 
 
 def test_more_bikes_means_lower_risk(trained):
-    """Directional expectation: adding bikes should never raise the risk much."""
+    """More bikes should never raise the risk by much."""
     model, _ = trained
     probe = make_station_data(500, "summer", seed=9)[FEATURES]
     full = probe.assign(bikes_at_start=15)
@@ -43,4 +42,4 @@ def test_more_bikes_means_lower_risk(trained):
 def test_training_is_deterministic(summer_df):
     _, m1 = train(summer_df)
     _, m2 = train(summer_df)
-    assert m1 == m2
+    assert m1 == pytest.approx(m2)

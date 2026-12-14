@@ -1,24 +1,31 @@
+# Blue-green instead of canary: apply one or the other.
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
-  name: station-api-bg
+  name: station-api
   namespace: ml-serving
 spec:
   replicas: 2
   selector:
-    matchLabels: {app: station-api-bg}
-  template:
-    metadata:
-      labels: {app: station-api-bg}
-    spec:
-      containers:
-        - name: api
-          image: registry.example.com/station-api@sha256:REPLACE_WITH_NEW_DIGEST
-          ports:
-            - {name: http, containerPort: 8000}
+    matchLabels: {app: station-api}
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: station-api
+    scaleDown: progressively
   strategy:
     blueGreen:
-      activeService: station-api-active     # receives production traffic
-      previewService: station-api-preview   # new version, for testing before switch
-      autoPromotionEnabled: false           # a human (or pipeline) promotes
-      scaleDownDelaySeconds: 600            # keep blue around 10 min for instant rollback
+      activeService: station-api   # the Chapter 9 Service
+      previewService: station-api-preview
+      autoPromotionEnabled: false  # a person or pipeline promotes
+      scaleDownDelaySeconds: 600   # keep blue for 10 minutes
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: station-api-preview
+  namespace: ml-serving
+spec:
+  selector: {app: station-api}   # Argo Rollouts narrows this
+  ports:
+    - {name: http, port: 80, targetPort: http}

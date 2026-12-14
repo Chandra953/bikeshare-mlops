@@ -5,14 +5,25 @@ variable "region" {
 
 variable "env" {
   type        = string
-  description = "Environment name, e.g. dev or prod"
+  description = "Environment name: dev, staging or prod"
   validation {
     condition     = contains(["dev", "staging", "prod"], var.env)
     error_message = "env must be dev, staging or prod."
   }
 }
 
+variable "owner" {
+  type        = string
+  description = "Team accountable for this environment's cost"
+}
+
 variable "name_prefix" {
   type    = string
   default = "bikeshare"
+}
+
+variable "force_destroy" {
+  type        = bool
+  default     = false
+  description = "Let destroy delete non-empty buckets (dev only)"
 }

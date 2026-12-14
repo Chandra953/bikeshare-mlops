@@ -1,3 +1,5 @@
+# k8s/10-deployment.yaml after this chapter. Lines marked
+# "new" are this chapter's changes.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,20 +12,29 @@ spec:
     matchLabels: {app: station-api}
   template:
     metadata:
-      labels: {app: station-api, model-version: "1"}
+      labels:
+        app: station-api
+        component: model-api
+        model-version: "1"
     spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        runAsGroup: 10001              # new
+        fsGroup: 10001                 # new: can read the keys
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: api
-          image: station-api:0.1.0          # in production: registry/image@sha256:...
+          image: station-api:0.1.2     # new: image with security.py
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8000}
           env:
             - {name: MODEL_VERSION, value: "1"}
+            - name: MODEL_SHA256       # new
+              value: "PASTE-model_sha256-TAG-HERE"
+            - name: API_KEYS_FILE      # new
+              value: /var/run/secrets/station-api/keys
           resources:
             requests: {cpu: 250m, memory: 256Mi}
             limits: {memory: 512Mi}
@@ -41,6 +52,13 @@ spec:
             capabilities: {drop: ["ALL"]}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            - name: api-keys           # new
+              mountPath: /var/run/secrets/station-api
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: api-keys               # new
+          secret:
+            secretName: station-api-keys
+            defaultMode: 0440          # owner and group read only

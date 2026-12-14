@@ -1,0 +1,38 @@
+# Tell Prometheus to scrape /metrics on every model API pod.
+# The release label must match your Helm release name: the
+# chart only picks up monitors and rules that carry it.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: station-api
+  namespace: ml-serving
+  labels: {release: kps}
+spec:
+  selector:
+    matchLabels: {component: model-api}
+  podMetricsEndpoints:
+    - {port: http, path: /metrics, interval: 30s}
+  # Copy the Argo Rollouts hash onto every series, so the
+  # Chapter 10 analysis can tell canary pods from stable.
+  podTargetLabels: [rollouts-pod-template-hash]
+---
+# Without this, the Chapter 9 default-deny policy blocks the
+# scrape and every metric, alert and canary check sees nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  namespace: ml-serving
+spec:
+  podSelector:
+    matchLabels: {component: model-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {protocol: TCP, port: 8000}

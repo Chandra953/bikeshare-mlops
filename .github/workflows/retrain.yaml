@@ -1,0 +1,80 @@
+name: retrain
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "params.yaml", "dvc.lock", "data/*.dvc",
+            "requirements*.txt"]
+  schedule:
+    - cron: "0 3 * * 1"     # weekly, Mondays 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read            # least privilege by default
+concurrency:
+  group: retrain            # one at a time; never cut one short
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write       # OIDC: short-lived cloud credentials
+    env:
+      MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
+    outputs:
+      promote: ${{ steps.compare.outputs.promote }}
+      version: ${{ steps.register.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: pip install -r requirements.txt -r requirements-ci.txt
+      - name: Pull data, including recent labeled traffic
+        run: dvc pull
+      - name: Rebuild the model
+        run: dvc repro
+      - name: Tests (code, data and model gates)
+        run: python -m pytest -q tests
+      - name: Fetch the current champion
+        run: python src/fetch_model.py --out champion
+      - name: Compare with the champion
+        id: compare
+        run: |
+          set +e                # read the exit code ourselves
+          python src/compare_models.py \
+            --champion champion/model.joblib \
+            --challenger models/model.joblib \
+            --recent-data data/recent_labeled.csv
+          code=$?
+          set -e
+          case $code in
+            0) echo "promote=true" >> "$GITHUB_OUTPUT" ;;
+            1) echo "promote=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::comparison failed (exit $code)"
+               exit "$code" ;;
+          esac
+      - name: Register and make it the champion
+        id: register
+        if: steps.compare.outputs.promote == 'true'
+        run: |
+          python src/register.py --min-auc 0.80
+          python src/fetch_model.py --out /tmp/check \
+            | grep '^version=' >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: retrain
+    if: needs.retrain.outputs.promote == 'true'
+    permissions:
+      contents: write       # commits the new image to k8s/
+      id-token: write
+    uses: ./.github/workflows/release.yaml
+    with:
+      model_version: ${{ needs.retrain.outputs.version }}
+    secrets: inherit

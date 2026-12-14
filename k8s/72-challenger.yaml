@@ -1,0 +1,53 @@
+# The challenger: its own Deployment and Service. For a shadow,
+# copy this with every "challenger" changed to "shadow".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: station-api-challenger
+  namespace: ml-serving
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: station-api-challenger}
+  template:
+    metadata:
+      labels:
+        app: station-api-challenger
+        component: model-api     # same NetworkPolicy as the API
+        model-version: "2"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: station-api:0.2.0   # built with MODEL_VERSION=2
+          ports:
+            - {name: http, containerPort: 8000}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: station-api-challenger
+  namespace: ml-serving
+spec:
+  selector: {app: station-api-challenger}
+  ports:
+    - {name: http, port: 80, targetPort: http}

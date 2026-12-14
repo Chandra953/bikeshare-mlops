@@ -1,14 +1,15 @@
 terraform {
-  required_version = ">= 1.10"
+  required_version = ">= 1.11"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
   }
-  # Remote state with S3-native locking (Terraform 1.10+). Create this bucket once, by hand.
+  # Remote state, locked by a lock file in the bucket itself
+  # (generally available since Terraform 1.11). The bucket name
+  # is passed in at init time: -backend-config="bucket=..."
   backend "s3" {
-    bucket       = "REPLACE-terraform-state-bucket"
     key          = "bikeshare/ml-platform.tfstate"
     region       = "us-west-2"
     encrypt      = true
@@ -21,8 +22,9 @@ provider "aws" {
   default_tags {
     tags = {
       project    = "bikeshare-mlops"
-      managed_by = "terraform"
+      owner      = var.owner
       env        = var.env
+      managed_by = "terraform"
     }
   }
 }

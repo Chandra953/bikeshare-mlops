@@ -1,9 +1,10 @@
 from datetime import timedelta
 
-from feast import Entity, FeatureView, Field, FileSource
-from feast.types import Float32, Int64
+from feast import Entity, FeatureView, Field, FileSource, ValueType
+from feast.types import Float64, Int64
 
-station = Entity(name="station", join_keys=["station_id"])
+station = Entity(name="station", join_keys=["station_id"],
+                 value_type=ValueType.INT64)
 
 station_readings = FileSource(
     path="data/station_readings.parquet",
@@ -16,7 +17,7 @@ station_hourly = FeatureView(
     ttl=timedelta(hours=2),
     schema=[
         Field(name="bikes_at_start", dtype=Int64),
-        Field(name="temp_c", dtype=Float32),
+        Field(name="temp_c", dtype=Float64),
         Field(name="is_raining", dtype=Int64),
     ],
     source=station_readings,

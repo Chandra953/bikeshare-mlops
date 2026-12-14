@@ -4,11 +4,18 @@ metadata:
   name: station-api
   namespace: ml-serving
 spec:
-  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: station-api}
-  minReplicas: 2
+  # Chapter 10: the HPA scales the Rollout, not the Deployment.
+  # With only Chapter 9 applied, use apps/v1 Deployment here and
+  # minReplicas: 2.
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: station-api
+  minReplicas: 4   # so "25%" can mean 1 pod of 4
   maxReplicas: 10
   metrics:
     - type: Resource
       resource:
         name: cpu
+        # 70% of the pod's CPU request (250m), about 175m each
         target: {type: Utilization, averageUtilization: 70}

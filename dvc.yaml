@@ -1,6 +1,9 @@
 stages:
   generate:
-    cmd: python src/data.py --rows ${data.rows} --season ${data.season} --seed ${data.seed} --out data/stations.csv
+    cmd: >-
+      python src/data.py --rows ${data.rows}
+      --season ${data.season} --seed ${data.seed}
+      --out data/stations.csv
     deps:
       - src/data.py
     params:
@@ -8,15 +11,26 @@ stages:
     outs:
       - data/stations.csv
   validate:
-    cmd: python src/validate_data.py data/stations.csv
+    cmd: >-
+      python src/validate_data.py data/stations.csv
+      --report data/validation.json
     deps:
       - src/validate_data.py
       - data/stations.csv
+    outs:
+      - data/validation.json:
+          cache: false
   train:
-    cmd: python src/train.py --data data/stations.csv --model-out models/model.joblib --n-estimators ${train.n_estimators} --max-depth ${train.max_depth}
+    cmd: >-
+      python src/train.py --data data/stations.csv
+      --model-out models/model.joblib
+      --n-estimators ${train.n_estimators}
+      --max-depth ${train.max_depth}
+      --learning-rate ${train.learning_rate}
     deps:
       - src/train.py
       - data/stations.csv
+      - data/validation.json
     params:
       - train
     outs:

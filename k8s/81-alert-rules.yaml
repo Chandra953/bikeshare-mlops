@@ -1,0 +1,73 @@
+# Alert rules as a PrometheusRule, the form the Prometheus
+# Operator loads. Replace runbooks.example.com with the page
+# where your team keeps its runbooks before you apply this.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: station-model
+  namespace: ml-serving
+  labels: {release: kps}
+spec:
+  groups:
+    - name: station-model
+      rules:
+        - alert: StationApiDown
+          expr: absent(up{job="ml-serving/station-api"} == 1)
+          for: 5m
+          labels: {severity: page}
+          annotations:
+            summary: No model API pod is answering scrapes
+            runbook_url: https://runbooks.example.com/station#down
+        - alert: PredictionErrorRateHigh
+          expr: |
+            sum(rate(station_predict_requests_total{
+              status="error"}[5m]))
+            / sum(rate(station_predict_requests_total[5m]))
+            > 0.01
+          for: 5m
+          labels: {severity: page}
+          annotations:
+            summary: More than 1% of prediction requests fail
+            runbook_url: https://runbooks.example.com/station#errors
+        - alert: PredictionLatencyHigh
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(
+              station_predict_latency_seconds_bucket[5m])))
+            > 0.2
+          for: 10m
+          labels: {severity: page}
+          annotations:
+            summary: p95 latency above the 200 ms budget
+            runbook_url: https://runbooks.example.com/station#latency
+        - alert: PredictionNoTraffic
+          expr: |
+            sum(rate(station_predict_requests_total[30m])) == 0
+          for: 30m
+          labels: {severity: ticket}
+          annotations:
+            summary: Up, but no prediction requests for an hour
+            runbook_url: https://runbooks.example.com/station#traffic
+        - alert: PredictionInputsRejected
+          expr: |
+            sum(rate(station_predict_requests_total{
+              status="invalid"}[30m]))
+            / sum(rate(station_predict_requests_total[30m]))
+            > 0.05
+          for: 30m
+          labels: {severity: ticket}
+          annotations:
+            summary: Over 5% of requests fail input validation
+            runbook_url: https://runbooks.example.com/station#inputs
+        - alert: PredictionDistributionShift
+          expr: |
+            1 - (
+              sum(rate(station_predicted_probability_bucket{
+                le="0.5"}[1h]))
+              / sum(rate(station_predicted_probability_bucket{
+                le="+Inf"}[1h]))
+            ) > 0.35
+          for: 30m
+          labels: {severity: ticket}
+          annotations:
+            summary: Over 35% of predictions are above 0.5
+            runbook_url: https://runbooks.example.com/station#drift
