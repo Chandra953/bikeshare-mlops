@@ -1,0 +1,29 @@
+# 1) Deny all ingress traffic to every pod in the namespace by default.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: ml-serving
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# 2) Allow only pods labeled role=client (and the gateway namespace) to reach the API on 8000.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-clients
+  namespace: ml-serving
+spec:
+  podSelector:
+    matchLabels: {app: station-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {role: client}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+      ports:
+        - {protocol: TCP, port: 8000}

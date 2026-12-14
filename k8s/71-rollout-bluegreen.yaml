@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: station-api-bg
+  namespace: ml-serving
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: station-api-bg}
+  template:
+    metadata:
+      labels: {app: station-api-bg}
+    spec:
+      containers:
+        - name: api
+          image: registry.example.com/station-api@sha256:REPLACE_WITH_NEW_DIGEST
+          ports:
+            - {name: http, containerPort: 8000}
+  strategy:
+    blueGreen:
+      activeService: station-api-active     # receives production traffic
+      previewService: station-api-preview   # new version, for testing before switch
+      autoPromotionEnabled: false           # a human (or pipeline) promotes
+      scaleDownDelaySeconds: 600            # keep blue around 10 min for instant rollback

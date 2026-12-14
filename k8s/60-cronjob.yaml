@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-batch-score
+  namespace: ml-serving
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: score
+              image: station-api:0.1.0
+              command: ["python", "serve/batch_score.py",
+                        "--model", "/app/models/model.joblib",
+                        "--input", "/data/tomorrow.csv",
+                        "--output", "/data/predictions.csv"]
+              volumeMounts:
+                - {name: data, mountPath: /data}
+          volumes:
+            - name: data
+              emptyDir: {}            # replace with a PersistentVolumeClaim or object storage

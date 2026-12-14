@@ -1,0 +1,37 @@
+name: ml-ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install
+        run: pip install -r requirements.txt -r serve/requirements.txt httpx==0.28.1 pytest==9.2.0 ruff
+      - name: Lint
+        run: ruff check --select E,F --ignore E501 src tests
+      - name: Check the project charter
+        run: python src/check_charter.py project.yaml
+      - name: Code, data and model tests
+        run: python -m pytest -q tests --junitxml=test-results.xml
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results.xml
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build training image
+        run: docker build -t bikeshare-train:${{ github.sha }} .

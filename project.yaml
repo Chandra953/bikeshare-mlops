@@ -1,0 +1,28 @@
+project: station-empty-predictor
+owner: platform-ml-team
+business_goal: Send rebalancing trucks before stations run empty.
+decision_supported: Which stations get a truck in the next hour.
+success_metric:
+  name: empty-station-minutes-per-day
+  direction: decrease
+ml_metric:
+  name: roc_auc
+  minimum: 0.80
+baseline:
+  name: rule of thumb (busy hour and 3 or fewer bikes)
+  required_gain: 0.02
+data:
+  sources: [dock-sensor-feed, weather-api]
+  refresh: hourly
+  contains_personal_data: false
+serving:
+  mode: online
+  latency_budget_ms: 200
+monitoring:
+  drift_check: daily
+  label_delay_hours: 1
+retirement:
+  triggers:
+    - roc_auc below minimum for 7 consecutive days after retraining
+    - business stops using the predictions for routing
+  owner_signoff_required: true

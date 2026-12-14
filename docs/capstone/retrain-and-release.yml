@@ -1,0 +1,50 @@
+name: retrain-and-release
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "dvc.lock", "params.yaml", "data/*.dvc"]
+  schedule:
+    - cron: "0 3 * * 1"      # weekly retrain, Mondays 03:00 UTC
+  workflow_dispatch:
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    outputs:
+      promoted: ${{ steps.compare.outputs.promoted }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt pytest "dvc[s3]"
+      - name: Pull data
+        run: dvc pull
+      - name: Tests (code, data, model gates)
+        run: python -m pytest -q tests
+      - name: Reproduce pipeline
+        run: dvc repro
+      - name: Compare with champion
+        id: compare
+        run: |
+          cd src
+          if python compare_models.py --champion ../models/champion.joblib \
+               --challenger ../models/model.joblib --recent-data ../data/recent_labeled.csv; then
+            echo "promoted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: retrain
+    if: needs.retrain.outputs.promoted == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, scan and push image
+        run: |
+          echo "docker build, trivy image --exit-code 1, docker push; record the digest"
+      - name: Update the GitOps manifest
+        run: |
+          echo "commit the new image digest and MODEL_SHA256 to the config repo"
+          echo "Argo CD syncs; Argo Rollouts runs the canary with analysis"

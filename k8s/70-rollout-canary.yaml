@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: station-api
+  namespace: ml-serving
+spec:
+  replicas: 4
+  selector:
+    matchLabels: {app: station-api}
+  template:
+    metadata:
+      labels: {app: station-api}
+    spec:
+      containers:
+        - name: api
+          image: registry.example.com/station-api@sha256:REPLACE_WITH_NEW_DIGEST
+          ports:
+            - {name: http, containerPort: 8000}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+  strategy:
+    canary:
+      steps:
+        - setWeight: 25            # 1 of 4 pods runs the new model
+        - pause: {duration: 10m}
+        - analysis:
+            templates:
+              - templateName: prediction-error-rate
+        - setWeight: 50
+        - pause: {duration: 10m}
+        - analysis:
+            templates:
+              - templateName: prediction-error-rate
+        # after the last step, the new version takes 100%
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: prediction-error-rate
+  namespace: ml-serving
+spec:
+  metrics:
+    - name: error-rate
+      interval: 1m
+      count: 5
+      failureLimit: 1
+      successCondition: result[0] < 0.01
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc:9090
+          query: |
+            sum(rate(station_predict_requests_total{status="error"}[2m]))
+            /
+            sum(rate(station_predict_requests_total[2m]))

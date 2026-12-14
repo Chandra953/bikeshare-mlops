@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+models/
+mlruns/
+.ipynb_checkpoints/
+.env
+# created by the book's examples
+mlflow.db
+drift_report.html
+test-results.xml
